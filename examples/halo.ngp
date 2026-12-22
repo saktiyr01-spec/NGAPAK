@@ -1,0 +1,7 @@
+# Program pertama NGAPAK
+
+jeneng = "Yanaz"
+
+omong("Halo, dunia!")
+omong(jeneng)
+omong("Sugeng rawuh nang NGAPAK!")
