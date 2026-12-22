@@ -2,9 +2,9 @@
 
 NGAPAK is a small interpreted programming language based on the Banyumasan
 Ngapak dialect. Programs use `.ngp` files and run through a lexer, parser, and
-interpreter. Version 0.3 adds conditionals, loops, functions, comparisons,
-booleans, null values, and input while retaining the arithmetic, strings,
-variables, and output supported by earlier versions.
+interpreter. Version 0.4 adds collections, string and collection methods,
+iteration, imports, built-in functions, and file access while retaining the
+language features from earlier versions.
 
 ## Requirements and running programs
 
@@ -65,7 +65,82 @@ sajrone cacah < 3 {
 }
 ```
 
-## Functions and input
+`kanggo item ing koleksi { ... }` iterates through a list, dictionary keys,
+string characters, or a range:
+
+```ngp
+kanggo angka ing rentang(1, 4) {
+    omong(angka)
+}
+```
+
+## Lists, dictionaries, indexing, and slicing
+
+Lists use square brackets; dictionaries use braces with key/value pairs.
+Indexing starts at zero, accepts negative indices, and slices use
+`koleksi[wiwitan:mandheg:langkah]`. Start, stop, and step are optional.
+
+```ngp
+angka = [10, 20, 30, 40, 50]
+angka[1] = 25
+omong(angka[1])
+omong(angka[1:4])
+omong(angka[::2])
+
+profil = {"jeneng": "Ayu", "umur": 12}
+profil["umur"] = 13
+omong(profil["jeneng"])
+```
+
+Lists and dictionaries can be changed by assigning to an index; list slices can
+also be assigned. Common list methods include `append`, `extend`, `insert`, `pop`, `remove`,
+`sort`, `reverse`, and `copy`. Dictionaries provide `get`, `keys`, `values`,
+`items`, `update`, `pop`, `copy`, and `clear`.
+
+## String methods
+
+Strings support the common methods `upper`, `lower`, `strip`, `lstrip`,
+`rstrip`, `split`, `join`, `replace`, `startswith`, `endswith`, `find`,
+`count`, `capitalize`, and `title`.
+
+```ngp
+tembung = "  halo donya  ".strip().upper().split()
+omong("-".join(tembung))
+```
+
+## Modules and standard library
+
+`impor` loads a module from NGAPAK's explicit standard-library allow-list.
+`minangka` optionally assigns a local name. Version 0.4 includes `matematika`
+with `akar`, `sinus`, `kosinus`, `tangen`, `logaritma`, `lantai`, `plafon`,
+`pi`, and `e`.
+
+```ngp
+impor matematika minangka math
+omong(math.akar(81))
+omong(math.pi)
+```
+
+Built-in functions include `dawane`, `rentang`, `angka`, `teks`, `jinis`,
+`mutlak`, `minimal`, `maksimal`, and `jumlah`.
+
+## Files
+
+Use `bukak(path)` to read UTF-8 text or pass `"w"`/`"a"` to write or append.
+File methods are `waca()`, `waca_baris()`, `tulis(value)`, and `tutup()`.
+Any still-open file handles are closed when the program finishes.
+
+```ngp
+file = bukak("cathetan.txt", "w")
+file.tulis("Sugeng rawuh")
+file.tutup()
+
+file = bukak("cathetan.txt")
+omong(file.waca())
+file.tutup()
+```
+
+## Functions
 
 Declare functions with `gawe`, parameters in parentheses, and return a value
 with `bali`. A function without `bali` returns `kosong`. `takon()` reads one
