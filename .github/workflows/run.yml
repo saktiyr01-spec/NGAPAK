@@ -19,6 +19,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Test NGAPAK
+        run: python -m unittest discover -s tests -v
+
       - name: Jalankan NGAPAK
         run: python src/main.py examples/halo.ngp
         

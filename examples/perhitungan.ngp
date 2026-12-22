@@ -1,0 +1,12 @@
+# Variabel, integer, float, tandha matematika, lan teks.
+jeneng = "Bocah Ngapak"
+cacah = 3
+regane = 2.5
+
+total = cacah * 4 + 1
+rerata = total / 2
+
+omong("Sugeng rawuh,", jeneng)
+omong("Total:", total)
+omong("Rerata:", rerata)
+omong("Gabung teks: " + jeneng)
