@@ -1,23 +1,24 @@
 import argparse
 import sys
 
-from interpreter import Interpreter, NgapakError
+from interpreter import Interpreter, NgapakRuntimeError
+from lexer import NgapakSyntaxError
 
 
 def main():
-    argument_parser = argparse.ArgumentParser(
-        prog="ngapak",
-        description="Jalankna program nganggo basa NGAPAK.",
+    argument_parser = argparse.ArgumentParser(description="NGAPAK v0.3 interpreter")
+    argument_parser.add_argument("program", nargs="?", help="Path to a .ngp program")
+    argument_parser.add_argument(
+        "--max-steps", type=int, default=100_000, help="Maximum executed statements (default: 100000)"
     )
-    argument_parser.add_argument("file", help="berkas program .ngp")
-    arguments = argument_parser.parse_args()
-
+    args = argument_parser.parse_args()
+    if not args.program:
+        argument_parser.print_help()
+        return 0
     try:
-        with open(arguments.file, encoding="utf-8") as program_file:
-            Interpreter().run(program_file.read())
-    except OSError as error:
-        argument_parser.error(f"Ora bisa maca {arguments.file}: {error}")
-    except NgapakError as error:
+        with open(args.program, encoding="utf-8") as program:
+            Interpreter(max_steps=args.max_steps).run(program.read())
+    except (NgapakSyntaxError, NgapakRuntimeError, OSError, ValueError, EOFError) as error:
         print(f"NGAPAK Error: {error}", file=sys.stderr)
         return 1
     return 0
