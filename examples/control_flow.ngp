@@ -1,0 +1,19 @@
+# Kondisi, fungsi, input, lan loop ing NGAPAK v0.3
+
+gawe salam(jeneng) {
+    bali "Halo, " + jeneng
+}
+
+omong("Sapa jenengmu?")
+jeneng = takon()
+omong(salam(jeneng))
+
+cacah = 0
+sajrone cacah < 3 {
+    yen cacah == 1 {
+        omong("Iki cacah siji")
+    } liyane {
+        omong(cacah)
+    }
+    cacah = cacah + 1
+}

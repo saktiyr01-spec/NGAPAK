@@ -1,7 +1,8 @@
-# Program pertama NGAPAK
+# Program pisanan NGAPAK v0.3
 
 jeneng = "Yanaz"
 
 omong("Halo, dunia!")
 omong(jeneng)
 omong("Sugeng rawuh nang NGAPAK!")
+omong(bener)

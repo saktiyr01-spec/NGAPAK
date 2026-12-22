@@ -1,157 +1,149 @@
 import io
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import mock_open, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from interpreter import Interpreter, NgapakRuntimeError
+from lexer import NgapakSyntaxError
 
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-
-from interpreter import Interpreter, NgapakError  # noqa: E402
-from lexer import Lexer, TokenType  # noqa: E402
-from parser import Parser, ParserError  # noqa: E402
-
-
-class LexerTests(unittest.TestCase):
-    def test_scans_float_string_comment_and_newline(self):
-        tokens = Lexer('nilai = 1.25 # cathetan\nomong("halo")').tokenize()
-        self.assertEqual(
-            [token.type for token in tokens],
-            [
-                TokenType.IDENTIFIER,
-                TokenType.EQUAL,
-                TokenType.NUMBER,
-                TokenType.NEWLINE,
-                TokenType.IDENTIFIER,
-                TokenType.LEFT_PAREN,
-                TokenType.STRING,
-                TokenType.RIGHT_PAREN,
-                TokenType.EOF,
-            ],
-        )
-        self.assertEqual(tokens[2].value, 1.25)
-        self.assertEqual(tokens[6].value, "halo")
-
-    def test_unterminated_string_is_an_error(self):
-        with self.assertRaisesRegex(ParserError, "durung ditutup"):
-            Parser.from_source('omong("durung rampung)').parse()
-
-
-class ParserTests(unittest.TestCase):
-    def test_math_precedence_and_parentheses(self):
-        statements = Parser.from_source(
-            "asil = 2 + 3 * (4 - 1)\n"
-        ).parse()
-        interpreter = Interpreter()
-        interpreter._execute(statements[0])
-        self.assertEqual(interpreter.variables["asil"], 11)
-
-    def test_rejects_unknown_statement_with_source_location(self):
-        with self.assertRaisesRegex(ParserError, "Baris 2, kolom 1"):
-            Parser.from_source("omong(1)\nkiwa").parse()
-
-
-class InterpreterTests(unittest.TestCase):
-    def run_program(self, source):
-        output = io.StringIO()
+class NgapakTests(unittest.TestCase):
+    def run_program(self, source, *, inputs=(), max_steps=100_000):
+        output = []
+        input_values = iter(inputs)
         interpreter = Interpreter(
-            output=lambda *values: print(*values, file=output)
+            max_steps=max_steps,
+            input_fn=lambda: next(input_values),
+            output_fn=lambda *values: output.append(
+                values[0] if len(values) == 1 else " ".join(map(str, values))
+            ),
         )
         interpreter.run(source)
-        return output.getvalue()
+        return output
 
-    def test_variables_strings_numbers_and_arithmetic(self):
+    def test_existing_program_syntax(self):
         self.assertEqual(
-            self.run_program(
-                'jeneng = "Yanaz"\n'
-                "cacah = 2\n"
-                "pecahan = 2.5\n"
-                "omong(jeneng)\n"
-                "omong(cacah * 3 + 1)\n"
-                "omong(pecahan / 2)\n"
-                'omong("Halo, " + jeneng)\n'
-            ),
-            "Yanaz\n7\n1.25\nHalo, Yanaz\n",
+            self.run_program('jeneng = "Yanaz"\nwarisan = Yanaz\nomong("Halo, dunia!")\nomong(jeneng)\nomong(warisan)'),
+            ["Halo, dunia!", "Yanaz", "Yanaz"],
         )
 
-    def test_precedence_and_signed_numbers(self):
-        self.assertEqual(
-            self.run_program("omong(-2 + 3 * 4)\nomong((2 + 3) * 4)\n"),
-            "10\n20\n",
-        )
+    def test_boolean_and_null_values(self):
+        self.assertEqual(self.run_program("omong(bener)\nomong(salah)\nomong(kosong)"), [True, False, None])
 
-    def test_comments_and_multiple_print_arguments(self):
-        self.assertEqual(
-            self.run_program(
-                "# komentar baris\n"
-                "angka = 4 # komentar ing pungkasan\n"
-                'omong("angka:", angka)\n'
-                "omong()\n"
-            ),
-            "angka: 4\n\n",
-        )
+    def test_all_comparison_operators_and_else(self):
+        source = """
+a = 2
+b = 3
+yen a == 2 { omong("eq") }
+yen a != b { omong("ne") }
+yen b > a { omong("gt") }
+yen a < b { omong("lt") }
+yen b >= 3 { omong("ge") }
+yen a <= 2 { omong("le") }
+yen salah { omong("bad") } liyane { omong("else") }
+"""
+        self.assertEqual(self.run_program(source), ["eq", "ne", "gt", "lt", "ge", "le", "else"])
 
-    def test_division_by_zero_and_unknown_variable_are_errors(self):
-        for source, message in (
-            ("omong(4 / 0)\n", "dibagi nol"),
-            ("omong(oraAna)\n", "Variabel durung ana"),
-        ):
-            with self.subTest(source=source):
-                with self.assertRaisesRegex(NgapakError, message):
-                    Interpreter(output=lambda *_: None).run(source)
+    def test_nested_conditionals(self):
+        source = """
+yen bener {
+    yen 3 > 2 { omong("nested") }
+}
+"""
+        self.assertEqual(self.run_program(source), ["nested"])
 
-    def test_assignment_updates_variable_and_string_escapes_are_interpreted(self):
-        self.assertEqual(
-            self.run_program(
-                'teks = "baris\\nkapindho"\n'
-                "cacah = 1\n"
-                "cacah = cacah + 1\n"
-                "omong(teks)\n"
-                "omong(cacah)\n"
-            ),
-            "baris\nkapindho\n2\n",
-        )
+    def test_while_loop_and_nested_loop(self):
+        source = """
+i = 0
+total = 0
+sajrone i < 3 {
+    j = 0
+    sajrone j < 2 {
+        total = total + 1
+        j = j + 1
+    }
+    i = i + 1
+}
+omong(total)
+"""
+        self.assertEqual(self.run_program(source), [6])
 
-    def test_non_numeric_math_is_an_error(self):
-        with self.assertRaisesRegex(NgapakError, "Operasi matematika"):
-            Interpreter(output=lambda *_: None).run(
-                'omong("loro" - 1)\n'
+    def test_function_parameters_arguments_and_return(self):
+        source = """
+gawe tambah(a, b) {
+    bali a + b
+}
+gawe dobel(x) {
+    bali tambah(x, x)
+}
+omong(dobel(4))
+"""
+        self.assertEqual(self.run_program(source), [8])
+
+    def test_input(self):
+        self.assertEqual(self.run_program('jeneng = takon()\nomong(jeneng)', inputs=["Budi"]), ["Budi"])
+
+    def test_execution_limit_stops_infinite_loop(self):
+        with self.assertRaisesRegex(NgapakRuntimeError, "Execution limit of 5"):
+            self.run_program("sajrone bener { omong(1) }", max_steps=5)
+
+    def test_execution_limit_stops_empty_infinite_loop(self):
+        with self.assertRaisesRegex(NgapakRuntimeError, "Execution limit of 5"):
+            self.run_program("sajrone bener { }", max_steps=5)
+
+    def test_syntax_error_has_line_and_column(self):
+        with self.assertRaisesRegex(NgapakSyntaxError, r"line 2, column 1"):
+            self.run_program('omong("ok")\n@')
+
+    def test_cli_reports_syntax_error(self):
+        from main import main
+
+        stderr = io.StringIO()
+        with patch("sys.argv", ["main.py", "program.ngp"]), patch(
+            "builtins.open", mock_open(read_data="yen bener {")
+        ), patch("sys.stderr", stderr):
+            self.assertEqual(main(), 1)
+        self.assertIn("line 1, column", stderr.getvalue())
+
+
+class EarlierVersionCompatibilityTests(unittest.TestCase):
+    def run_program(self, source):
+            output = []
+            Interpreter(
+                output_fn=lambda *values: output.append(
+                    " ".join(map(str, values))
+                )
+            ).run(source)
+            return output
+
+    def test_precedence_escapes_comments_and_multiple_print_arguments(self):
+            self.assertEqual(
+                self.run_program(
+                    '# comment\n'
+                    'jeneng = "Sari"\n'
+                    "total = 2 + 3 * (4 - 1)\n"
+                    'omong("Jeneng:", jeneng) # trailing comment\n'
+                    'omong("baris\\nkapindho")\n'
+                    "omong(total / 2)\n"
+                ),
+                ["Jeneng: Sari", "baris\nkapindho", "5.5"],
             )
 
-    def test_cli_reports_errors_and_returns_nonzero(self):
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", suffix=".ngp"
-        ) as program_file:
-            program_file.write("omong(oraAna)\n")
-            program_file.flush()
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    str(ROOT / "src" / "main.py"),
-                    program_file.name,
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
+    def test_empty_print_and_semicolon_separated_statements(self):
+            self.assertEqual(
+                self.run_program("omong(); cacah = 2; omong(cacah)"),
+                ["", "2"],
             )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("NGAPAK Error:", result.stderr)
 
-    def test_cli_executes_example(self):
-        result = subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "src" / "main.py"),
-                str(ROOT / "examples" / "halo.ngp"),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Halo, dunia!", result.stdout)
+    def test_invalid_math_and_division_by_zero_are_reported(self):
+            for source in ('omong("loro" - 1)', "omong(4 / 0)"):
+                with self.subTest(source=source), self.assertRaises(
+                    NgapakRuntimeError
+                ):
+                    self.run_program(source)
 
 
 if __name__ == "__main__":

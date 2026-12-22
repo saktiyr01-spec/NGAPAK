@@ -1,62 +1,82 @@
 # NGAPAK
 
-NGAPAK is a small, interpreted programming language whose syntax and messages
-use Banyumasan Ngapak vocabulary. Programs are written in `.ngp` files and
-executed by NGAPAK's own lexer, parser, and interpreter.
+NGAPAK is a small interpreted programming language based on the Banyumasan
+Ngapak dialect. Programs use `.ngp` files and run through a lexer, parser, and
+interpreter. Version 0.3 adds conditionals, loops, functions, comparisons,
+booleans, null values, and input while retaining the arithmetic, strings,
+variables, and output supported by earlier versions.
 
-## Requirements and installation
+## Requirements and running programs
 
 NGAPAK requires Python 3.12 or newer and has no third-party dependencies.
-Clone this repository; there is no package installation step.
-
-## Run a program
-
 From the repository root, run:
 
 ```sh
-python src/main.py examples/halo.ngp
-python src/main.py examples/perhitungan.ngp
+python3.12 src/main.py examples/halo.ngp
+python3.12 src/main.py --max-steps 5000 examples/control_flow.ngp
 ```
 
-Run the automated test suite with:
+The default execution limit is 100,000 statements. Run the tests with:
 
 ```sh
-python -m unittest discover -s tests -v
+python3.12 -m unittest discover -s tests -v
 ```
 
-## Language guide
+## Values, variables, and output
 
-Each statement occupies one line. A variable is created or updated with
-`jeneng = ekspresi`. Use `omong(...)` to print a value; multiple comma-separated
-values are printed with spaces between them.
+Statements may be separated by newlines or semicolons. Assign and update
+variables with `jeneng = expression`. Strings use double quotes and support
+the `\"`, `\\`, `\n`, `\r`, and `\t` escapes. `#` starts a comment through the
+end of the line.
 
 ```ngp
-# Iki komentar; komentar uga bisa ditulis sawise prentah.
-jeneng = "Sari"
-cacah = 4
-regane = 2.5
-total = cacah * 3 + 1
-
+jeneng = "Yanaz"
+umur = 12
+total = 2 + 3 * 4
 omong("Halo,", jeneng)
 omong("Total:", total)
-omong("Regane setengah:", regane / 2)
-omong("Rong teks " + "digabung")
+omong(bener)  # true
+omong(salah)  # false
+omong(kosong) # null
+omong()       # blank line
 ```
 
-Implemented features:
+Numbers support unary `+` and `-`, arithmetic `+`, `-`, `*`, and `/`, and
+comparisons `==`, `!=`, `>`, `<`, `>=`, and `<=`. The `+` operator also joins
+two strings. For compatibility with older programs, a bare identifier that
+has not been assigned evaluates to its own text value.
 
-- Variable assignment and reassignment with identifier names.
-- Quoted strings, including `\"`, `\\`, `\n`, `\r`, and `\t` escapes.
-- Integer and decimal floating-point literals.
-- Unary `+` and `-`, and binary `+`, `-`, `*`, and `/`, with conventional
-  precedence and parentheses. Division returns a float.
-- `+` joins two strings or adds two numbers. Other mathematical operations
-  require numbers.
-- `omong()` prints a newline; `omong(nilai)` prints an expression, and
-  `omong(nilai1, nilai2)` prints values separated by spaces.
-- `#` comments through the end of a line, including after a statement.
-- Clear errors with source line and column for invalid syntax, unknown
-  variables, invalid math types, and division by zero.
+## Conditionals and loops
 
-The language currently has no conditionals, loops, functions, or input
-statements.
+Use braces for blocks. `liyane` is optional and may follow the closing brace
+on the same or next line. Blocks can be nested.
+
+```ngp
+yen umur >= 18 {
+    omong("Wis cukup umur")
+} liyane {
+    omong("Durung cukup umur")
+}
+
+cacah = 0
+sajrone cacah < 3 {
+    omong(cacah)
+    cacah = cacah + 1
+}
+```
+
+## Functions and input
+
+Declare functions with `gawe`, parameters in parentheses, and return a value
+with `bali`. A function without `bali` returns `kosong`. `takon()` reads one
+line from standard input.
+
+```ngp
+gawe tambah(a, b) {
+    bali a + b
+}
+
+omong(tambah(2, 3))
+jeneng = takon()
+omong("Halo, " + jeneng)
+```

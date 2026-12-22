@@ -1,177 +1,251 @@
 from dataclasses import dataclass
 
-from lexer import Lexer, LexerError, Token, TokenType
+from lexer import Lexer, NgapakSyntaxError
 
 
-class ParserError(Exception):
-    pass
-
-
-@dataclass(frozen=True)
+@dataclass
 class Literal:
     value: object
-    line: int
-    column: int
+    token: object
 
 
-@dataclass(frozen=True)
+@dataclass
 class Variable:
     name: str
-    line: int
-    column: int
+    token: object
 
 
-@dataclass(frozen=True)
+@dataclass
 class Unary:
-    operator: Token
+    operator: str
     operand: object
+    token: object
 
 
-@dataclass(frozen=True)
+@dataclass
 class Binary:
     left: object
-    operator: Token
+    operator: str
     right: object
+    token: object
 
 
-@dataclass(frozen=True)
+@dataclass
+class Call:
+    name: str
+    arguments: list
+    token: object
+
+
+@dataclass
 class Assignment:
-    name: Token
+    name: str
     expression: object
+    token: object
 
 
-@dataclass(frozen=True)
+@dataclass
 class Print:
-    expressions: tuple
-    token: Token
+    expressions: list
+    token: object
+
+
+@dataclass
+class Conditional:
+    condition: object
+    then_body: list
+    else_body: list
+    token: object
+
+
+@dataclass
+class While:
+    condition: object
+    body: list
+    token: object
+
+
+@dataclass
+class Function:
+    name: str
+    parameters: list
+    body: list
+    token: object
+
+
+@dataclass
+class Return:
+    expression: object
+    token: object
 
 
 class Parser:
-    def __init__(self, tokens):
-        self.tokens = tokens
-        self.current = 0
+    PRECEDENCE = {
+        "==": 1,
+        "!=": 1,
+        ">": 1,
+        "<": 1,
+        ">=": 1,
+        "<=": 1,
+        "+": 2,
+        "-": 2,
+        "*": 3,
+        "/": 3,
+    }
 
-    @classmethod
-    def from_source(cls, source):
-        try:
-            tokens = Lexer(source).tokenize()
-        except LexerError as error:
-            raise ParserError(str(error)) from error
-        return cls(tokens)
+    def __init__(self, source):
+        self.tokens = Lexer(source).tokenize()
+        self.index = 0
 
     def parse(self):
         statements = []
         self._skip_newlines()
-
-        while not self._check(TokenType.EOF):
+        while not self._check("EOF"):
             statements.append(self._statement())
-            if not self._check(TokenType.EOF) and not self._match(
-                TokenType.NEWLINE
-            ):
-                self._error(self._peek(), "Pangarep baris anyar")
             self._skip_newlines()
-
         return statements
 
     def _statement(self):
-        if (
-            self._check(TokenType.IDENTIFIER)
-            and self._check_next(TokenType.EQUAL)
-        ):
-            name = self._advance()
+        token = self._current()
+        if self._keyword("yen"):
+            return self._conditional()
+        if self._keyword("sajrone"):
+            return self._while()
+        if self._keyword("gawe"):
+            return self._function()
+        if self._keyword("bali"):
             self._advance()
-            return Assignment(name, self._expression())
-
-        if (
-            self._check(TokenType.IDENTIFIER)
-            and self._peek().lexeme == "omong"
-            and self._check_next(TokenType.LEFT_PAREN)
-        ):
-            token = self._advance()
+            expression = None if self._at_statement_end() else self._expression()
+            return Return(expression, token)
+        if self._keyword("omong"):
             self._advance()
+            self._consume("LPAREN", "Expected '(' after omong")
             expressions = []
-            if not self._check(TokenType.RIGHT_PAREN):
+            if not self._check("RPAREN"):
                 expressions.append(self._expression())
-                while self._match(TokenType.COMMA):
+                while self._match("COMMA"):
                     expressions.append(self._expression())
-            self._consume(TokenType.RIGHT_PAREN, "Pangarep ')' sawise omong")
-            return Print(tuple(expressions), token)
+            self._consume("RPAREN", "Expected ')' after values")
+            return Print(expressions, token)
+        if token.kind == "IDENTIFIER" and self._peek().kind == "EQUAL":
+            self._advance()
+            self._advance()
+            return Assignment(token.value, self._expression(), token)
+        raise NgapakSyntaxError(f"Expected a statement, got {self._describe(token)}", token.line, token.column)
 
-        self._error(self._peek(), "Pangarep assignment utawa omong(...)")
+    def _conditional(self):
+        token = self._advance()
+        condition = self._expression()
+        then_body = self._block()
+        self._skip_newlines()
+        else_body = []
+        if self._keyword("liyane"):
+            self._advance()
+            else_body = self._block()
+        return Conditional(condition, then_body, else_body, token)
 
-    def _expression(self):
-        return self._addition()
+    def _while(self):
+        token = self._advance()
+        condition = self._expression()
+        return While(condition, self._block(), token)
 
-    def _addition(self):
-        expression = self._multiplication()
-        while self._match(TokenType.PLUS, TokenType.MINUS):
-            operator = self._previous()
-            expression = Binary(expression, operator, self._multiplication())
-        return expression
+    def _function(self):
+        token = self._advance()
+        name = self._consume("IDENTIFIER", "Expected a function name")
+        self._consume("LPAREN", "Expected '(' after function name")
+        parameters = []
+        if not self._check("RPAREN"):
+            parameters.append(self._consume("IDENTIFIER", "Expected a parameter name").value)
+            while self._match("COMMA"):
+                parameters.append(self._consume("IDENTIFIER", "Expected a parameter name").value)
+        self._consume("RPAREN", "Expected ')' after parameters")
+        return Function(name.value, parameters, self._block(), token)
 
-    def _multiplication(self):
-        expression = self._unary()
-        while self._match(TokenType.STAR, TokenType.SLASH):
-            operator = self._previous()
-            expression = Binary(expression, operator, self._unary())
-        return expression
+    def _block(self):
+        self._consume("LBRACE", "Expected '{' to start a block")
+        body = []
+        self._skip_newlines()
+        while not self._check("RBRACE") and not self._check("EOF"):
+            body.append(self._statement())
+            self._skip_newlines()
+        self._consume("RBRACE", "Expected '}' to close block")
+        return body
 
-    def _unary(self):
-        if self._match(TokenType.MINUS, TokenType.PLUS):
-            return Unary(self._previous(), self._unary())
-        return self._primary()
+    def _expression(self, minimum_precedence=0):
+        token = self._current()
+        if token.kind == "OPERATOR" and token.value in ("-", "+"):
+            self._advance()
+            left = Unary(token.value, self._expression(4), token)
+        elif self._match("LPAREN"):
+            left = self._expression()
+            self._consume("RPAREN", "Expected ')' after expression")
+        elif token.kind == "NUMBER" or token.kind == "STRING":
+            self._advance()
+            left = Literal(token.value, token)
+        elif token.kind == "IDENTIFIER":
+            self._advance()
+            if token.value in ("bener", "salah", "kosong"):
+                left = Literal({"bener": True, "salah": False, "kosong": None}[token.value], token)
+            elif self._match("LPAREN"):
+                arguments = []
+                if not self._check("RPAREN"):
+                    arguments.append(self._expression())
+                    while self._match("COMMA"):
+                        arguments.append(self._expression())
+                self._consume("RPAREN", "Expected ')' after arguments")
+                left = Call(token.value, arguments, token)
+            else:
+                left = Variable(token.value, token)
+        else:
+            raise NgapakSyntaxError("Expected an expression", token.line, token.column)
 
-    def _primary(self):
-        if self._match(TokenType.NUMBER, TokenType.STRING):
-            token = self._previous()
-            return Literal(token.value, token.line, token.column)
-        if self._match(TokenType.IDENTIFIER):
-            token = self._previous()
-            return Variable(token.lexeme, token.line, token.column)
-        if self._match(TokenType.LEFT_PAREN):
-            expression = self._expression()
-            self._consume(TokenType.RIGHT_PAREN, "Pangarep ')'")
-            return expression
-        self._error(
-            self._peek(),
-            "Pangarep angka, teks, jeneng variabel, utawa '('",
-        )
+        while self._current().kind == "OPERATOR":
+            operator = self._current()
+            precedence = self.PRECEDENCE.get(operator.value)
+            if precedence is None or precedence < minimum_precedence:
+                break
+            self._advance()
+            right = self._expression(precedence + 1)
+            left = Binary(left, operator.value, right, operator)
+        return left
 
-    def _consume(self, token_type, message):
-        if self._check(token_type):
-            return self._advance()
-        self._error(self._peek(), message)
+    def _at_statement_end(self):
+        return self._check("NEWLINE") or self._check("RBRACE") or self._check("EOF")
 
-    def _match(self, *token_types):
-        if any(self._check(token_type) for token_type in token_types):
+    def _skip_newlines(self):
+        while self._match("NEWLINE"):
+            pass
+
+    def _keyword(self, value):
+        return self._check("IDENTIFIER") and self._current().value == value
+
+    def _check(self, kind):
+        return self._current().kind == kind
+
+    def _match(self, kind):
+        if self._check(kind):
             self._advance()
             return True
         return False
 
-    def _check(self, token_type):
-        return self._peek().type == token_type
-
-    def _check_next(self, token_type):
-        if self.current + 1 >= len(self.tokens):
-            return False
-        return self.tokens[self.current + 1].type == token_type
+    def _consume(self, kind, message):
+        if self._check(kind):
+            return self._advance()
+        token = self._current()
+        raise NgapakSyntaxError(message, token.line, token.column)
 
     def _advance(self):
-        if not self._check(TokenType.EOF):
-            self.current += 1
-        return self._previous()
+        token = self._current()
+        if token.kind != "EOF":
+            self.index += 1
+        return token
+
+    def _current(self):
+        return self.tokens[self.index]
 
     def _peek(self):
-        return self.tokens[self.current]
+        return self.tokens[min(self.index + 1, len(self.tokens) - 1)]
 
-    def _previous(self):
-        return self.tokens[self.current - 1]
-
-    def _skip_newlines(self):
-        while self._match(TokenType.NEWLINE):
-            pass
-
-    def _error(self, token, message):
-        raise ParserError(
-            f"Baris {token.line}, kolom {token.column}: {message}"
-        )
+    @staticmethod
+    def _describe(token):
+        return "end of file" if token.kind == "EOF" else repr(token.value)
