@@ -38,8 +38,57 @@ class Call:
 
 
 @dataclass
-class Assignment:
+class MemberCall:
+    receiver: object
     name: str
+    arguments: list
+    token: object
+
+
+@dataclass
+class MemberAccess:
+    receiver: object
+    name: str
+    token: object
+
+
+@dataclass
+class Index:
+    receiver: object
+    index: object
+    token: object
+
+
+@dataclass
+class Slice:
+    receiver: object
+    start: object
+    stop: object
+    step: object
+    token: object
+
+
+@dataclass
+class ListLiteral:
+    elements: list
+    token: object
+
+
+@dataclass
+class DictLiteral:
+    entries: list
+    token: object
+
+
+@dataclass
+class Assignment:
+    target: object
+    expression: object
+    token: object
+
+
+@dataclass
+class ExpressionStatement:
     expression: object
     token: object
 
@@ -66,6 +115,14 @@ class While:
 
 
 @dataclass
+class For:
+    name: str
+    iterable: object
+    body: list
+    token: object
+
+
+@dataclass
 class Function:
     name: str
     parameters: list
@@ -76,6 +133,13 @@ class Function:
 @dataclass
 class Return:
     expression: object
+    token: object
+
+
+@dataclass
+class Import:
+    module: str
+    alias: str
     token: object
 
 
@@ -111,8 +175,12 @@ class Parser:
             return self._conditional()
         if self._keyword("sajrone"):
             return self._while()
+        if self._keyword("kanggo"):
+            return self._for()
         if self._keyword("gawe"):
             return self._function()
+        if self._keyword("impor"):
+            return self._import()
         if self._keyword("bali"):
             self._advance()
             expression = None if self._at_statement_end() else self._expression()
@@ -127,11 +195,15 @@ class Parser:
                     expressions.append(self._expression())
             self._consume("RPAREN", "Expected ')' after values")
             return Print(expressions, token)
-        if token.kind == "IDENTIFIER" and self._peek().kind == "EQUAL":
-            self._advance()
-            self._advance()
-            return Assignment(token.value, self._expression(), token)
-        raise NgapakSyntaxError(f"Expected a statement, got {self._describe(token)}", token.line, token.column)
+
+        expression = self._expression()
+        if self._match("EQUAL"):
+            if not isinstance(expression, (Variable, Index, Slice)):
+                raise NgapakSyntaxError("Invalid assignment target", token.line, token.column)
+            return Assignment(expression, self._expression(), token)
+        if isinstance(expression, (Call, MemberCall)):
+            return ExpressionStatement(expression, token)
+        raise NgapakSyntaxError("Expected an assignment or function call", token.line, token.column)
 
     def _conditional(self):
         token = self._advance()
@@ -149,6 +221,16 @@ class Parser:
         condition = self._expression()
         return While(condition, self._block(), token)
 
+    def _for(self):
+        token = self._advance()
+        name = self._consume("IDENTIFIER", "Expected a loop variable")
+        if not self._keyword("ing"):
+            current = self._current()
+            raise NgapakSyntaxError("Expected 'ing' after loop variable", current.line, current.column)
+        self._advance()
+        iterable = self._expression()
+        return For(name.value, iterable, self._block(), token)
+
     def _function(self):
         token = self._advance()
         name = self._consume("IDENTIFIER", "Expected a function name")
@@ -161,6 +243,15 @@ class Parser:
         self._consume("RPAREN", "Expected ')' after parameters")
         return Function(name.value, parameters, self._block(), token)
 
+    def _import(self):
+        token = self._advance()
+        module = self._consume("IDENTIFIER", "Expected a module name")
+        alias = module.value
+        if self._keyword("minangka"):
+            self._advance()
+            alias = self._consume("IDENTIFIER", "Expected an import alias").value
+        return Import(module.value, alias, token)
+
     def _block(self):
         self._consume("LBRACE", "Expected '{' to start a block")
         body = []
@@ -172,42 +263,105 @@ class Parser:
         return body
 
     def _expression(self, minimum_precedence=0):
-        token = self._current()
-        if token.kind == "OPERATOR" and token.value in ("-", "+"):
-            self._advance()
-            left = Unary(token.value, self._expression(4), token)
-        elif self._match("LPAREN"):
-            left = self._expression()
-            self._consume("RPAREN", "Expected ')' after expression")
-        elif token.kind == "NUMBER" or token.kind == "STRING":
-            self._advance()
-            left = Literal(token.value, token)
-        elif token.kind == "IDENTIFIER":
-            self._advance()
-            if token.value in ("bener", "salah", "kosong"):
-                left = Literal({"bener": True, "salah": False, "kosong": None}[token.value], token)
-            elif self._match("LPAREN"):
-                arguments = []
-                if not self._check("RPAREN"):
-                    arguments.append(self._expression())
-                    while self._match("COMMA"):
-                        arguments.append(self._expression())
-                self._consume("RPAREN", "Expected ')' after arguments")
-                left = Call(token.value, arguments, token)
-            else:
-                left = Variable(token.value, token)
-        else:
-            raise NgapakSyntaxError("Expected an expression", token.line, token.column)
-
-        while self._current().kind == "OPERATOR":
-            operator = self._current()
-            precedence = self.PRECEDENCE.get(operator.value)
+        left = self._prefix()
+        while True:
+            token = self._current()
+            if minimum_precedence <= 4 and token.kind == "LBRACKET":
+                self._advance()
+                left = self._index_or_slice(left, token)
+                continue
+            if minimum_precedence <= 4 and token.kind == "DOT":
+                self._advance()
+                member = self._consume("IDENTIFIER", "Expected a member name")
+                if self._match("LPAREN"):
+                    left = MemberCall(left, member.value, self._arguments_after_open(), member)
+                else:
+                    left = MemberAccess(left, member.value, member)
+                continue
+            if minimum_precedence <= 4 and token.kind == "LPAREN":
+                if not isinstance(left, Variable):
+                    raise NgapakSyntaxError("Only named functions can be called directly", token.line, token.column)
+                self._advance()
+                left = Call(left.name, self._arguments_after_open(), left.token)
+                continue
+            if token.kind != "OPERATOR":
+                break
+            precedence = self.PRECEDENCE.get(token.value)
             if precedence is None or precedence < minimum_precedence:
                 break
             self._advance()
             right = self._expression(precedence + 1)
-            left = Binary(left, operator.value, right, operator)
+            left = Binary(left, token.value, right, token)
         return left
+
+    def _prefix(self):
+        token = self._current()
+        if token.kind == "OPERATOR" and token.value in ("-", "+"):
+            self._advance()
+            return Unary(token.value, self._expression(4), token)
+        if self._match("LPAREN"):
+            expression = self._expression()
+            self._consume("RPAREN", "Expected ')' after expression")
+            return expression
+        if token.kind in ("NUMBER", "STRING"):
+            self._advance()
+            return Literal(token.value, token)
+        if token.kind == "IDENTIFIER":
+            self._advance()
+            if token.value in ("bener", "salah", "kosong"):
+                return Literal({"bener": True, "salah": False, "kosong": None}[token.value], token)
+            return Variable(token.value, token)
+        if self._match("LBRACKET"):
+            elements = []
+            if not self._check("RBRACKET"):
+                elements.append(self._expression())
+                while self._match("COMMA"):
+                    if self._check("RBRACKET"):
+                        break
+                    elements.append(self._expression())
+            self._consume("RBRACKET", "Expected ']' after list")
+            return ListLiteral(elements, token)
+        if self._match("LBRACE"):
+            entries = []
+            if not self._check("RBRACE"):
+                while True:
+                    key = self._expression()
+                    self._consume("COLON", "Expected ':' between dictionary key and value")
+                    value = self._expression()
+                    entries.append((key, value))
+                    if not self._match("COMMA") or self._check("RBRACE"):
+                        break
+            self._consume("RBRACE", "Expected '}' after dictionary")
+            return DictLiteral(entries, token)
+        raise NgapakSyntaxError("Expected an expression", token.line, token.column)
+
+    def _index_or_slice(self, receiver, token):
+        start = None
+        if not self._check("COLON") and not self._check("RBRACKET"):
+            start = self._expression()
+        if self._match("COLON"):
+            stop = None if self._check("COLON") or self._check("RBRACKET") else self._expression()
+            step = None
+            if self._match("COLON") and not self._check("RBRACKET"):
+                step = self._expression()
+            self._consume("RBRACKET", "Expected ']' after slice")
+            return Slice(receiver, start, stop, step, token)
+        if start is None:
+            current = self._current()
+            raise NgapakSyntaxError("Expected an index or slice", current.line, current.column)
+        self._consume("RBRACKET", "Expected ']' after index")
+        return Index(receiver, start, token)
+
+    def _arguments_after_open(self):
+        arguments = []
+        if not self._check("RPAREN"):
+            arguments.append(self._expression())
+            while self._match("COMMA"):
+                if self._check("RPAREN"):
+                    break
+                arguments.append(self._expression())
+        self._consume("RPAREN", "Expected ')' after arguments")
+        return arguments
 
     def _at_statement_end(self):
         return self._check("NEWLINE") or self._check("RBRACE") or self._check("EOF")
@@ -242,9 +396,6 @@ class Parser:
 
     def _current(self):
         return self.tokens[self.index]
-
-    def _peek(self):
-        return self.tokens[min(self.index + 1, len(self.tokens) - 1)]
 
     @staticmethod
     def _describe(token):

@@ -1,5 +1,7 @@
 import io
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import mock_open, patch
@@ -108,42 +110,149 @@ omong(dobel(4))
             self.assertEqual(main(), 1)
         self.assertIn("line 1, column", stderr.getvalue())
 
+    def test_lists_dictionaries_indexing_slicing_and_mutation(self):
+        source = """
+angka = [10, 20, 30, 40, 50]
+angka[1] = 25
+angka[2:4] = [35, 45]
+profil = {"jeneng": "Ayu", "angka": 7}
+profil["angka"] = 8
+omong(angka[-1])
+omong(angka[1:4])
+omong(angka[::2])
+omong(angka[::-1])
+omong(profil["jeneng"])
+omong(profil["angka"])
+omong([])
+omong({})
+"""
+        self.assertEqual(
+            self.run_program(source),
+            [50, [25, 35, 45], [10, 35, 50], [50, 45, 35, 25, 10], "Ayu", 8, [], {}],
+        )
+
+    def test_string_methods_and_collection_methods(self):
+        source = """
+teks = "  halo donya  "
+tembung = teks.strip().upper().split()
+tembung.append("NGAPAK")
+omong("-".join(tembung))
+omong("abab".replace("a", "x"))
+omong("banyumas".startswith("banyu"))
+omong("banyumas".find("mas"))
+"""
+        self.assertEqual(self.run_program(source), ["HALO-DONYA-NGAPAK", "xbxb", True, 5])
+
+    def test_for_loops_over_lists_dictionaries_and_nested_blocks(self):
+        source = """
+asil = 0
+kawruh = ""
+kanggo nilai ing [1, 2, 3] {
+    kanggo kunci ing {"a": 4, "b": 5} {
+        asil = asil + nilai
+    }
+}
+kanggo aksara ing "ab" {
+    kawruh = kawruh + aksara
+}
+omong(asil)
+omong(kawruh)
+"""
+        self.assertEqual(self.run_program(source), [12, "ab"])
+
+    def test_imported_math_module_and_alias(self):
+        source = """
+impor matematika
+impor matematika minangka math
+omong(matematika.akar(81))
+omong(math.pi)
+"""
+        self.assertEqual(self.run_program(source), [9.0, 3.141592653589793])
+
+    def test_unknown_module_is_rejected(self):
+        with self.assertRaisesRegex(NgapakRuntimeError, "Module ora ditemokake: os"):
+            self.run_program("impor os")
+
+    def test_builtins_and_range(self):
+        source = """
+cacah = 0
+kanggo angka ing rentang(1, 4) {
+    cacah = cacah + angka
+}
+omong(dawane([1, 2]))
+omong(angka("12"))
+omong(teks(cacah))
+omong(jinis({"a": 1}))
+omong(jumlah([1, 2, 3]))
+omong(minimal(4, 2, 9))
+omong(maksimal(4, 2, 9))
+omong(mutlak(-3))
+"""
+        self.assertEqual(self.run_program(source), [2, 12, "6", "kamus", 6, 2, 9, 3])
+
+    def test_file_read_write_and_automatic_close(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cathetan.txt"
+            source = (
+                f"f = bukak({json.dumps(str(path))}, \"w\")\n"
+                'f.tulis("Sugeng rawuh")\n'
+                "f.tutup()\n"
+                "g = bukak(" + json.dumps(str(path)) + ")\n"
+                "omong(g.waca())\n"
+            )
+            self.assertEqual(self.run_program(source), ["Sugeng rawuh"])
+            self.assertEqual(path.read_text(encoding="utf-8"), "Sugeng rawuh")
+
+    def test_open_files_are_closed_when_program_finishes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "otomatis.txt"
+            source = f"f = bukak({json.dumps(str(path))}, \"w\")\nf.tulis(\"rampung\")"
+            self.run_program(source)
+            self.assertEqual(path.read_text(encoding="utf-8"), "rampung")
+
+    def test_dictionary_methods(self):
+        source = """
+profil = {"a": 1}
+profil.update({"b": 2})
+omong(profil.get("a"))
+omong(profil.keys())
+omong(profil.pop("b"))
+omong(profil.values())
+"""
+        self.assertEqual(self.run_program(source), [1, ["a", "b"], 2, [1]])
+
 
 class EarlierVersionCompatibilityTests(unittest.TestCase):
     def run_program(self, source):
-            output = []
-            Interpreter(
-                output_fn=lambda *values: output.append(
-                    " ".join(map(str, values))
-                )
-            ).run(source)
-            return output
+        output = []
+        Interpreter(
+            output_fn=lambda *values: output.append(" ".join(map(str, values)))
+        ).run(source)
+        return output
 
     def test_precedence_escapes_comments_and_multiple_print_arguments(self):
-            self.assertEqual(
-                self.run_program(
-                    '# comment\n'
-                    'jeneng = "Sari"\n'
-                    "total = 2 + 3 * (4 - 1)\n"
-                    'omong("Jeneng:", jeneng) # trailing comment\n'
-                    'omong("baris\\nkapindho")\n'
-                    "omong(total / 2)\n"
-                ),
-                ["Jeneng: Sari", "baris\nkapindho", "5.5"],
-            )
+        self.assertEqual(
+            self.run_program(
+                '# comment\n'
+                'jeneng = "Sari"\n'
+                "total = 2 + 3 * (4 - 1)\n"
+                'omong("Jeneng:", jeneng) # trailing comment\n'
+                'omong("baris\\nkapindho")\n'
+                "omong(total / 2)\n"
+            ),
+            ["Jeneng: Sari", "baris\nkapindho", "5.5"],
+        )
 
     def test_empty_print_and_semicolon_separated_statements(self):
-            self.assertEqual(
-                self.run_program("omong(); cacah = 2; omong(cacah)"),
-                ["", "2"],
-            )
+        self.assertEqual(
+            self.run_program("omong(); cacah = 2; omong(cacah)"),
+            ["", "2"],
+        )
 
     def test_invalid_math_and_division_by_zero_are_reported(self):
-            for source in ('omong("loro" - 1)', "omong(4 / 0)"):
-                with self.subTest(source=source), self.assertRaises(
-                    NgapakRuntimeError
-                ):
-                    self.run_program(source)
+        for source in ('omong("loro" - 1)', "omong(4 / 0)"):
+            with self.subTest(source=source), self.assertRaises(NgapakRuntimeError):
+                self.run_program(source)
 
 
 if __name__ == "__main__":

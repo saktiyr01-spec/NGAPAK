@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
@@ -24,4 +27,10 @@ jobs:
 
       - name: Jalankan NGAPAK
         run: python src/main.py examples/halo.ngp
+
+      - name: Jalankan conto v0.4
+        run: python src/main.py examples/collections.ngp
+
+      - name: Jalankan conto kontrol
+        run: printf 'Yanaz\n' | python src/main.py examples/control_flow.ngp
         

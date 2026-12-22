@@ -1,4 +1,4 @@
-# Kondisi, fungsi, input, lan loop ing NGAPAK v0.3
+# Kondisi, fungsi, input, lan loop ing NGAPAK v0.4
 
 gawe salam(jeneng) {
     bali "Halo, " + jeneng

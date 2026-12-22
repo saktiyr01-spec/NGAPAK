@@ -1,0 +1,20 @@
+# Dhaptar, kamus, string, for loop, matematika, lan file ing NGAPAK v0.4
+
+impor matematika
+
+angka = [1, 2, 3, 4]
+angka.append(5)
+profil = {"jeneng": "Ayu", "umur": 12}
+profil["umur"] = 13
+
+omong(angka[1:4])
+omong(profil["jeneng"].upper())
+omong(matematika.akar(81))
+
+kanggo nilai ing angka {
+    omong(nilai)
+}
+
+cathetan = bukak("examples/pesen.txt")
+omong(cathetan.waca())
+cathetan.tutup()

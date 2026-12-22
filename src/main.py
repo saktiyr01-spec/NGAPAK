@@ -6,7 +6,7 @@ from lexer import NgapakSyntaxError
 
 
 def main():
-    argument_parser = argparse.ArgumentParser(description="NGAPAK v0.3 interpreter")
+    argument_parser = argparse.ArgumentParser(description="NGAPAK v0.4 interpreter")
     argument_parser.add_argument("program", nargs="?", help="Path to a .ngp program")
     argument_parser.add_argument(
         "--max-steps", type=int, default=100_000, help="Maximum executed statements (default: 100000)"
